@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+
+./mvnw -q \
+  formatter:validate \
+  impsort:check \
+  enforcer:enforce \
+  test -Dtest='*ArchitectureTest'
