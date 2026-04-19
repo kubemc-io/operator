@@ -74,26 +74,27 @@ it belongs in `application/service/`).
 ## 3. Package Structure (DDD)
 
 The code is organized by **Bounded Context**, not by object type.
-Each context contains `application/` and `domain/`:
+Each context contains three layers:
 
-- **`domain/`** — aggregates (CRD entities) at the root
-- **`domain/model/`** — Spec, Status, value objects, enums
-- **`application/`** — Reconcilers and business services
+- **`api/v1alpha1/`** — Fabric8 CRD envelope + Spec/Status/enums (flat).
+  The wire contract with etcd.
+- **`domain/`** — pure aggregates (records) and value objects. No
+  `io.fabric8.*` / `io.javaoperatorsdk.*` imports.
+- **`application/`** — Reconcilers, mappers, dependent resources, services.
 
 ```
 io.kubemc
 ├── artifact       # Catalog + Artifact + Binding + InstallPlan
-├── backup         # ServerBackup, WorldBackup, DatabaseBackup, Schedule
-├── config         # ConfigFile
-├── database       # DatabaseBinding
+├── backup         # ServerBackup, WorldBackup, BackupSchedule
+├── config         # KubeMCConfig, KubeMCConsole (cluster singletons)
 ├── network        # ServerNetwork (routing proxy → servers)
-├── proxy          # MinecraftProxy + ProxyPlugin
-├── server         # MinecraftServer + Plugin + Mod + ResourcePack
+├── proxy          # Proxy + ProxyConfig + ProxyData + ProxyPlugin
+├── server         # Server + ServerConfig + ServerData
 ├── storage        # ArtifactStore
 └── world          # World
 ```
 
-**Nine bounded contexts** — each self-contained with minimal overlap
+**Eight bounded contexts** — each self-contained with minimal overlap
 in responsibility.
 
 ---
@@ -300,20 +301,22 @@ Backup objects on schedule.
 Backup destinations are defined in `STORAGE_ARCHITECTURE.md` — world
 backups go to Garage (S3) via Longhorn's native backup target.
 
-### 4.7 `config/` — Configuration Files
+### 4.7 `config/` — Cluster Singletons
 
 ```
 config/
-├── application/
-│   └── ConfigFileReconciler
-└── domain/
-    ├── ConfigFile
-    └── model/
+├── api/v1alpha1/   # KubeMCConfig, KubeMCConsole (CRDs)
+├── domain/         # KubeMCConfig, KubeMCConsole (records)
+└── application/
+    ├── KubeMCConfigReconciler
+    └── KubeMCConsoleReconciler
 ```
 
-A thin wrapper around ConfigMap/Secret that declares "this set of files
-mounts into this server at these paths". Allows declarative management of
-`server.properties`, `paper-global.yml`, plugin configs, etc.
+`KubeMCConfig` is the OKD-style cluster singleton holding abstract
+backend refs (`registry`, `objectStore`, `blockStore`); `KubeMCConsole`
+is the console deployment contract. Per-resource file content lives in
+the owning BC via `ServerConfig` / `ProxyConfig` / `PluginConfig` etc.,
+not here.
 
 ### 4.8 `database/` — Database Attachment
 
@@ -421,14 +424,18 @@ described in `STORAGE_ARCHITECTURE.md`:
 - Class `Server` → CRD `kind: MinecraftServer` via annotations
 - Class `Proxy` → CRD `kind: MinecraftProxy`
 
-### Model inside an aggregate
-- Aggregate (CRD entity) — at the root of `domain/`
-- Spec, Status, value objects, enums — in `domain/model/`
-- The same structure is used across ALL bounded contexts
+### Wire layer (`api/v1alpha1/`)
+- Flat — `Server`, `ServerSpec`, `ServerStatus`, `ServerPhase` co-located.
+- Classes (not records): extend `CustomResource<Spec,Status>`; Jackson
+  and JOSDK expect bean shape.
+
+### Domain layer (`domain/`)
+- Pure aggregate (record) at the root; value objects alongside.
+- No `io.fabric8.*` / `io.javaoperatorsdk.*` imports (ArchUnit enforces).
 
 ### Enums
-- Separate files inside `model/`
-- Examples: `ServerPhase`, `InstallActionType`, `StoreType`
+- In `api/v1alpha1/` when part of the wire contract (`ServerPhase`, …).
+- In `domain/` when it's a pure domain state (`ServerLifecycle`).
 
 ---
 

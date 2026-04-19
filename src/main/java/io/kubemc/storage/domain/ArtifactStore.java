@@ -1,4 +1,4 @@
 package io.kubemc.storage.domain;
 
-public class ArtifactStore {
+public record ArtifactStore() {
 }

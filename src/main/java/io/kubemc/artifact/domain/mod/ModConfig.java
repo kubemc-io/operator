@@ -1,14 +1,6 @@
 package io.kubemc.artifact.domain.mod;
 
-import io.fabric8.kubernetes.api.model.Namespaced;
-import io.fabric8.kubernetes.client.CustomResource;
-import io.fabric8.kubernetes.model.annotation.Group;
-import io.fabric8.kubernetes.model.annotation.Version;
-import io.kubemc.artifact.domain.mod.model.ModConfigSpec;
-import io.kubemc.artifact.domain.mod.model.ModConfigStatus;
+import java.util.Map;
 
-@Group("kubemc.io")
-@Version("v1alpha1")
-public class ModConfig extends CustomResource<ModConfigSpec, ModConfigStatus>
-        implements Namespaced {
+public record ModConfig(String bindingRef, String mountPath, Map<String, String> files) {
 }

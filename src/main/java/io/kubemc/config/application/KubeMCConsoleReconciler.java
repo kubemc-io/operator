@@ -4,8 +4,8 @@ import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.ControllerConfiguration;
 import io.javaoperatorsdk.operator.api.reconciler.Reconciler;
 import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
-import io.kubemc.config.domain.KubeMCConsole;
-import io.kubemc.config.domain.model.KubeMCConsoleStatus;
+import io.kubemc.config.api.v1alpha1.KubeMCConsole;
+import io.kubemc.config.api.v1alpha1.KubeMCConsoleStatus;
 
 @ControllerConfiguration
 public class KubeMCConsoleReconciler implements Reconciler<KubeMCConsole> {

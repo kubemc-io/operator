@@ -4,7 +4,7 @@ import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.ControllerConfiguration;
 import io.javaoperatorsdk.operator.api.reconciler.Reconciler;
 import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
-import io.kubemc.backup.domain.WorldBackup;
+import io.kubemc.backup.api.v1alpha1.WorldBackup;
 
 @ControllerConfiguration
 public class WorldBackupReconciler implements Reconciler<WorldBackup> {

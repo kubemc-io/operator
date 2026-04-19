@@ -5,7 +5,7 @@ the technology stack, why each piece was chosen, the architectural style
 (Feature-Sliced Design adapted for Nuxt 4), the layer structure, and how
 the frontend integrates with the backend over GraphQL.
 
-This document is a companion to `OPERATOR_ARCHITECTURE.md` and
+This document is a companion to `ARCHITECTURE.md` and
 `STORAGE_ARCHITECTURE.md`. The operator document covers the bounded
 contexts inside the Quarkus operator. The storage document covers the
 infrastructure storage stack. This document covers only the **Console
@@ -107,11 +107,12 @@ not from server-side env.
 
 The KubeMC domain is a graph, not a collection of resources.
 
-**The data shape argument.** A single Console screen — "MinecraftServer
+**The data shape argument.** A single Console screen — "Server
 detail" — needs the Server itself, its bound plugins (via
 `PluginBinding`), bound mods, resource pack, attached world,
-`ConfigFile`s, `DatabaseBinding`, the current `InstallPlan` (if any),
-and the `ServerNetwork` entries referencing it as a backend. In REST
+its `ServerConfig` and `ServerData`, the current `InstallPlan` (if
+any), and the `ServerNetwork` entries referencing it as a backend.
+In REST
 that is either 8–10 round trips or one fat endpoint with a fixed
 response shape. In GraphQL it is one query, and the client decides
 which fields it needs for the current screen.
@@ -122,7 +123,7 @@ edges. Modelling them as graph edges on the wire is the direct
 representation.
 
 **The contract argument.** The GraphQL schema becomes the explicit
-contract between `OPERATOR_ARCHITECTURE.md`'s bounded contexts and
+contract between `ARCHITECTURE.md`'s bounded contexts and
 this document's entities. A `@Type MinecraftServer` on the Quarkus
 backend maps one-to-one onto `entities/minecraft-server` on the
 frontend. Enums (`ServerPhase`, `InstallActionType`, `StoreType`) are
@@ -225,7 +226,7 @@ slice are private. Enforceable with linter rules.
 ### 6.4 Why FSD fits KubeMC specifically
 
 The operator already has nine bounded contexts (see
-`OPERATOR_ARCHITECTURE.md` §3). FSD gives the frontend a structure
+`ARCHITECTURE.md` §3). FSD gives the frontend a structure
 where these same boundaries are preserved: one operator bounded
 context maps to one or more FSD entities, and the rest of the UI
 (widgets, features, pages) composes them without erasing the
@@ -434,9 +435,8 @@ app/features/
 ├── trigger-world-backup/
 ├── restore-world-backup/
 ├── upload-plugin-artifact/
-├── edit-config-file/
+├── edit-server-config/
 ├── route-server-in-network/
-├── bind-database/
 ├── switch-server-core/
 └── set-forced-host/
 ```
@@ -458,13 +458,18 @@ app/features/bind-plugin-to-server/
 ### 8.5 `app/entities/` — Domain Objects
 
 Entities map almost one-to-one onto operator bounded contexts. This is
-the **primary bridge** between `OPERATOR_ARCHITECTURE.md` and the
+the **primary bridge** between `ARCHITECTURE.md` and the
 frontend code.
 
 ```
 app/entities/
-├── minecraft-server/
+├── server/
+├── server-config/
+├── server-data/
 ├── proxy/
+├── proxy-config/
+├── proxy-data/
+├── proxy-plugin/
 ├── server-core-catalog/
 ├── server-core-artifact/
 ├── proxy-core-catalog/
@@ -472,22 +477,26 @@ app/entities/
 ├── plugin-catalog/
 ├── plugin-artifact/
 ├── plugin-binding/
+├── plugin-config/
+├── plugin-data/
 ├── mod-catalog/
 ├── mod-artifact/
 ├── mod-binding/
+├── mod-config/
+├── mod-data/
 ├── resource-pack-catalog/
 ├── resource-pack-artifact/
 ├── resource-pack-binding/
+├── resource-pack-config/
 ├── install-plan/
 ├── artifact-store/
 ├── server-network/
 ├── world/
-├── config-file/
-├── database-binding/
+├── kubemc-config/
+├── kubemc-console/
 ├── backup-schedule/
 ├── server-backup/
 ├── world-backup/
-├── database-backup/
 └── session/                     ← current user + permissions (frontend-only)
 ```
 
@@ -756,31 +765,25 @@ static client assets (`/`, `/_nuxt/*`) **and** the BFF endpoints
 
 ## 10. Bounded Contexts → Entities Mapping
 
-This is the cross-reference between `OPERATOR_ARCHITECTURE.md` and
+This is the cross-reference between `ARCHITECTURE.md` and
 this document. It is the single most important mapping in the codebase.
 
 | Operator bounded context | Operator CRDs | Frontend entities |
 |---|---|---|
-| `server/` | MinecraftServer, Plugin, Mod, ResourcePack | `minecraft-server` |
-| `proxy/` | MinecraftProxy, ProxyPlugin | `proxy` |
-| `artifact/core` | ServerCoreCatalog, ServerCoreArtifact, ProxyCoreCatalog, ProxyCoreArtifact | `server-core-catalog`, `server-core-artifact`, `proxy-core-catalog`, `proxy-core-artifact` |
-| `artifact/plugin` | PluginCatalog, PluginArtifact, PluginBinding | `plugin-catalog`, `plugin-artifact`, `plugin-binding` |
-| `artifact/mod` | ModCatalog, ModArtifact, ModBinding | `mod-catalog`, `mod-artifact`, `mod-binding` |
-| `artifact/resourcepack` | ResourcePackCatalog, ResourcePackArtifact, ResourcePackBinding | `resource-pack-catalog`, `resource-pack-artifact`, `resource-pack-binding` |
+| `server/` | Server, ServerConfig, ServerData | `server`, `server-config`, `server-data` |
+| `proxy/` | Proxy, ProxyConfig, ProxyData, ProxyPlugin | `proxy`, `proxy-config`, `proxy-data`, `proxy-plugin` |
+| `artifact/servercore` | ServerCoreCatalog, ServerCoreArtifact | `server-core-catalog`, `server-core-artifact` |
+| `artifact/proxycore` | ProxyCoreCatalog, ProxyCoreArtifact | `proxy-core-catalog`, `proxy-core-artifact` |
+| `artifact/plugin` | PluginCatalog, PluginArtifact, PluginBinding, PluginConfig, PluginData | `plugin-catalog`, `plugin-artifact`, `plugin-binding`, `plugin-config`, `plugin-data` |
+| `artifact/mod` | ModCatalog, ModArtifact, ModBinding, ModConfig, ModData | `mod-catalog`, `mod-artifact`, `mod-binding`, `mod-config`, `mod-data` |
+| `artifact/resourcepack` | ResourcePackCatalog, ResourcePackArtifact, ResourcePackBinding, ResourcePackConfig | `resource-pack-catalog`, `resource-pack-artifact`, `resource-pack-binding`, `resource-pack-config` |
 | `artifact/installplan` | InstallPlan | `install-plan` |
 | `storage/` | ArtifactStore | `artifact-store` |
 | `network/` | ServerNetwork | `server-network` |
 | `world/` | World | `world` |
-| `config/` | ConfigFile | `config-file` |
-| `database/` | DatabaseBinding | `database-binding` |
-| `backup/` | BackupSchedule, ServerBackup, WorldBackup, DatabaseBackup | `backup-schedule`, `server-backup`, `world-backup`, `database-backup` |
+| `config/` | KubeMCConfig, KubeMCConsole | `kubemc-config`, `kubemc-console` |
+| `backup/` | BackupSchedule, ServerBackup, WorldBackup | `backup-schedule`, `server-backup`, `world-backup` |
 | — (frontend only) | — | `session` |
-
-`Plugin`, `Mod`, `ResourcePack` from the operator's `server/` package
-are not frontend entities on their own — they are thin wrappers over
-`*Binding` objects in the operator (see `OPERATOR_ARCHITECTURE.md`
-§4.2). On the frontend we work directly with `plugin-binding`,
-`mod-binding`, `resource-pack-binding`.
 
 ---
 
@@ -1346,7 +1349,7 @@ keeps them out of the current architecture.
 
 Building every entity up front is not necessary. The minimum viable
 Console covers the first four items from the operator's MVP
-(`OPERATOR_ARCHITECTURE.md` §8) plus their surrounding UI:
+(`ARCHITECTURE.md` §8) plus their surrounding UI:
 
 1. **Auth flow** — login via Keycloak, session in `entities/session`,
    token refresh through BFF
@@ -1383,7 +1386,7 @@ config files) is added independently once the first loop is proven.
 
 Companion documents:
 
-- **`OPERATOR_ARCHITECTURE.md`** — operator bounded contexts and CRDs;
+- **`ARCHITECTURE.md`** — operator bounded contexts and CRDs;
   source of truth for the entity list in section 10.
 - **`STORAGE_ARCHITECTURE.md`** — storage stack (Longhorn, Garage,
   Zot, Loki); relevant to the frontend only as the backing for

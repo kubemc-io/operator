@@ -1,4 +1,4 @@
 package io.kubemc.artifact.domain.resourcepack;
 
-public class ResourcePackCatalog {
+public record ResourcePackCatalog() {
 }

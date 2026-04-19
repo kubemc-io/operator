@@ -4,7 +4,7 @@ import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.ControllerConfiguration;
 import io.javaoperatorsdk.operator.api.reconciler.Reconciler;
 import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
-import io.kubemc.server.domain.ServerPlugin;
+import io.kubemc.server.api.v1alpha1.ServerPlugin;
 
 @ControllerConfiguration
 public class ServerPluginReconciler implements Reconciler<ServerPlugin> {

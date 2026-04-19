@@ -63,11 +63,16 @@ a single operator — not separate processes. The list:
 ## 3. Package Structure (DDD)
 
 The code is organized by **Bounded Context**, not by object type.
-Each context contains `application/` and `domain/`:
+Each context contains three layers:
 
-- **`domain/`** — aggregates (CRD entities) at the root
-- **`domain/model/`** — Spec, Status, value objects, enums
-- **`application/`** — Reconcilers and business services
+- **`api/v1alpha1/`** — Fabric8 CRD envelope + Spec/Status/enums (flat).
+  The wire contract with etcd. Bean-shaped classes (no-arg ctor + setters)
+  because Jackson and JOSDK expect it.
+- **`domain/`** — pure aggregates (records) and value objects. Zero
+  `io.fabric8.*` / `io.javaoperatorsdk.*` imports; ArchUnit enforces this.
+  State transitions are pure methods that return new instances.
+- **`application/`** — Reconcilers, mappers (`toDomain` / `applyStatus`),
+  dependent resources, and cross-aggregate services.
 
 ```
 io.kubemc
@@ -97,55 +102,53 @@ cores, plugins, mods, resource packs.
 
 ```
 artifact/
-├── application/
-│   ├── core/
-│   │   ├── ServerCoreCatalogReconciler
-│   │   ├── ServerCoreArtifactReconciler
-│   │   ├── ProxyCoreCatalogReconciler
-│   │   └── ProxyCoreArtifactReconciler
+├── api/v1alpha1/
+│   ├── servercore/
+│   │   ├── ServerCoreArtifact
+│   │   └── ServerCoreCatalog
+│   ├── proxycore/
+│   │   ├── ProxyCoreArtifact
+│   │   └── ProxyCoreCatalog
+│   ├── plugin/        # PluginArtifact / PluginCatalog / PluginBinding / PluginConfig / PluginData + Spec/Status
+│   ├── mod/           # ModArtifact / ModCatalog / ModBinding / ModConfig / ModData + Spec/Status
+│   ├── resourcepack/  # ResourcePackArtifact / ResourcePackCatalog / ResourcePackBinding / ResourcePackConfig + Spec/Status
+│   └── installplan/   # InstallPlan + InstallAction / InstallActionType / InstallPhase / Spec / Status
+├── domain/            # pure records per sub-package (no Fabric8 / JOSDK imports)
+│   ├── servercore/
+│   ├── proxycore/
 │   ├── plugin/
-│   │   ├── PluginCatalogReconciler
-│   │   ├── PluginArtifactReconciler
-│   │   ├── PluginBindingReconciler
-│   │   ├── PluginConfigReconciler
-│   │   └── PluginDataReconciler
 │   ├── mod/
-│   │   ├── ModCatalogReconciler
-│   │   ├── ModArtifactReconciler
-│   │   ├── ModBindingReconciler
-│   │   ├── ModConfigReconciler
-│   │   └── ModDataReconciler
 │   ├── resourcepack/
-│   │   ├── ResourcePackCatalogReconciler
-│   │   ├── ResourcePackArtifactReconciler
-│   │   ├── ResourcePackBindingReconciler
-│   │   └── ResourcePackConfigReconciler
-│   ├── installplan/
-│   │   └── InstallPlanReconciler
-│   └── service/
-│       ├── ArtifactResolverService
-│       └── InstallPlanService
-└── domain/
-    ├── core/
-    │   ├── ServerCoreArtifact / ServerCoreCatalog
-    │   ├── ProxyCoreArtifact / ProxyCoreCatalog
-    │   └── model/
+│   └── installplan/
+└── application/
+    ├── servercore/
+    │   ├── ServerCoreCatalogReconciler
+    │   └── ServerCoreArtifactReconciler
+    ├── proxycore/
+    │   ├── ProxyCoreCatalogReconciler
+    │   └── ProxyCoreArtifactReconciler
     ├── plugin/
-    │   ├── PluginArtifact / PluginCatalog / PluginBinding
-    │   ├── PluginConfig / PluginData
-    │   └── model/ (PluginConfigSpec/Status, PluginDataSpec/Status;
-    │               ConfigSource / ReloadStrategy / BackupStrategy — planned v1.5+)
+    │   ├── PluginCatalogReconciler
+    │   ├── PluginArtifactReconciler
+    │   ├── PluginBindingReconciler
+    │   ├── PluginConfigReconciler
+    │   └── PluginDataReconciler
     ├── mod/
-    │   ├── ModArtifact / ModCatalog / ModBinding
-    │   ├── ModConfig / ModData
-    │   └── model/
+    │   ├── ModCatalogReconciler
+    │   ├── ModArtifactReconciler
+    │   ├── ModBindingReconciler
+    │   ├── ModConfigReconciler
+    │   └── ModDataReconciler
     ├── resourcepack/
-    │   ├── ResourcePackArtifact / ResourcePackCatalog / ResourcePackBinding
-    │   ├── ResourcePackConfig
-    │   └── model/
-    └── installplan/
-        ├── InstallPlan
-        └── model/ (InstallAction, InstallActionType, InstallPhase, Spec, Status)
+    │   ├── ResourcePackCatalogReconciler
+    │   ├── ResourcePackArtifactReconciler
+    │   ├── ResourcePackBindingReconciler
+    │   └── ResourcePackConfigReconciler
+    ├── installplan/
+    │   └── InstallPlanReconciler
+    └── service/
+        ├── ArtifactResolverService
+        └── InstallPlanService
 ```
 
 **Config/Data linkage:** `PluginConfig`/`PluginData` (and the mod/resource-pack
@@ -172,17 +175,13 @@ changes. Consistent with OLM.
 
 ```
 server/
-├── application/
-│   ├── ServerReconciler
-│   ├── ServerPluginReconciler
-│   ├── ServerModReconciler
-│   ├── ServerResourcePackReconciler
-│   ├── ServerConfigReconciler
-│   └── ServerDataReconciler
-└── domain/
-    ├── Server / ServerPlugin / ServerMod / ServerResourcePack
-    ├── ServerConfig / ServerData
-    └── model/
+├── api/v1alpha1/      # Server / ServerConfig / ServerData / ServerPlugin / ServerMod / ServerResourcePack + Spec/Status
+├── domain/            # Server (record) + ServerLifecycle + DeploymentReadiness
+└── application/
+    ├── ServerReconciler / ServerConfigReconciler / ServerDataReconciler
+    ├── ServerPluginReconciler / ServerModReconciler / ServerResourcePackReconciler
+    ├── ServerMapper            # toDomain / applyStatus
+    └── ServerDeployment        # @KubernetesDependent
 ```
 
 The class is named `Server`; its CRD kind is the fabric8 default (`Server`,
@@ -202,8 +201,7 @@ behavior: `server.properties`, `paper-global.yml`,
 and — by default — a shipped `log4j2.xml` that strips the file appender
 so logs flow only through stdout (and therefore into Loki, per
 `STORAGE_ARCHITECTURE.md` §3.4). Sources are `inline` or `configMap` at
-MVP; `git` and `jarDefault` come later. This CRD subsumes the former
-`filemount/ConfigFile` — there is no separate file-mount primitive.
+MVP; `git` and `jarDefault` come later.
 
 `ServerData` owns runtime administrative state on a **whitelist**: only
 explicitly listed files are backed up, so new Minecraft releases and
@@ -221,15 +219,11 @@ Fully symmetric to `server/` but for Velocity / BungeeCord / Waterfall.
 
 ```
 proxy/
-├── application/
-│   ├── ProxyReconciler
-│   ├── ProxyPluginReconciler
-│   ├── ProxyConfigReconciler
-│   └── ProxyDataReconciler
-└── domain/
-    ├── Proxy / ProxyPlugin
-    ├── ProxyConfig / ProxyData
-    └── model/
+├── api/v1alpha1/      # Proxy / ProxyConfig / ProxyData / ProxyPlugin + Spec/Status
+├── domain/            # Proxy / ProxyConfig / ProxyData / ProxyPlugin (records)
+└── application/
+    ├── ProxyReconciler / ProxyConfigReconciler / ProxyDataReconciler
+    └── ProxyPluginReconciler
 ```
 
 No `Mod` — proxies don't support mods, they only work with
@@ -247,16 +241,14 @@ itself uses the fabric8 default kind (`Proxy`).
 
 ```
 network/
-├── application/
-│   └── ServerNetworkReconciler
-└── domain/
-    ├── ServerNetwork
-    └── model/
-        ├── BackendRef     # reference to a Server as a backend
-        ├── ForcedHost     # hostname-based routing
-        ├── RoutingRule
-        ├── ServerNetworkSpec
-        └── ServerNetworkStatus
+├── api/v1alpha1/
+│   ├── ServerNetwork / ServerNetworkSpec / ServerNetworkStatus
+│   ├── BackendRef      # reference to a Server as a backend
+│   ├── ForcedHost      # hostname-based routing
+│   └── RoutingRule
+├── domain/             # ServerNetwork (record)
+└── application/
+    └── ServerNetworkReconciler
 ```
 
 Without this, it's unclear how a proxy learns about servers. `ServerNetwork`
@@ -282,16 +274,14 @@ Physical storage of downloaded artifacts on the cluster.
 
 ```
 storage/
-├── application/
-│   └── ArtifactStoreReconciler
-└── domain/
-    ├── ArtifactStore
-    └── model/
-        ├── ArtifactStoreSpec
-        ├── ArtifactStoreStatus
-        ├── StoreType       # enum: Shared | Distributed
-        ├── StoreVolume     # per-node volume info
-        └── StorageBackend  # NFS | CephFS | LocalPath
+├── api/v1alpha1/
+│   ├── ArtifactStore / ArtifactStoreSpec / ArtifactStoreStatus
+│   ├── StoreType       # enum: Shared | Distributed
+│   ├── StoreVolume     # per-node volume info
+│   └── StorageBackend  # NFS | CephFS | LocalPath
+├── domain/             # ArtifactStore (record)
+└── application/
+    └── ArtifactStoreReconciler
 ```
 
 **Two operating modes:**
@@ -314,13 +304,12 @@ indicates which Store an artifact goes into.
 
 ```
 backup/
-├── application/
-│   ├── BackupScheduleReconciler
-│   ├── ServerBackupReconciler
-│   └── WorldBackupReconciler
-└── domain/
-    ├── BackupSchedule / ServerBackup / WorldBackup
-    └── model/
+├── api/v1alpha1/       # BackupSchedule / ServerBackup / WorldBackup + Spec/Status
+├── domain/             # BackupSchedule / ServerBackup / WorldBackup (records)
+└── application/
+    ├── BackupScheduleReconciler
+    ├── ServerBackupReconciler
+    └── WorldBackupReconciler
 ```
 
 `BackupSchedule` is a cron-like CRD that triggers creation of concrete
@@ -335,12 +324,16 @@ covering server-level admin state; it lives in `server/`, not here.
 
 ```
 config/
-├── application/
-│   ├── KubeMCConfigReconciler
-│   └── KubeMCConsoleReconciler
-└── domain/
-    ├── KubeMCConfig / KubeMCConsole
-    └── model/
+├── api/v1alpha1/
+│   ├── KubeMCConfig / KubeMCConfigSpec / KubeMCConfigStatus
+│   ├── KubeMCConsole / KubeMCConsoleSpec / KubeMCConsoleStatus
+│   └── RegistryRef / ObjectStoreRef / BlockStoreRef
+├── domain/
+│   ├── KubeMCConfig / KubeMCConsole (records)
+│   └── RegistryRef / ObjectStoreRef / BlockStoreRef (domain-local value records)
+└── application/
+    ├── KubeMCConfigReconciler
+    └── KubeMCConsoleReconciler
 ```
 
 `config/` holds **cluster-scoped** platform singletons, analogous to
@@ -357,19 +350,16 @@ config/
 
 **Per-resource configuration does not live here.** `server.properties`,
 plugin `config.yml`, and similar human-authored files are owned by the
-resource's own BC via the Config/Data pattern — see §4.9. The former
-`filemount/ConfigFile` primitive has been subsumed by
-`MinecraftServerConfig` (§4.2).
+resource's own BC via the Config/Data pattern — see §4.9.
 
 ### 4.8 `world/` — Minecraft Worlds
 
 ```
 world/
-├── application/
-│   └── WorldReconciler
-└── domain/
-    ├── World
-    └── model/
+├── api/v1alpha1/       # World / WorldSpec / WorldStatus
+├── domain/             # World (record)
+└── application/
+    └── WorldReconciler
 ```
 
 A world as a standalone CRD — can be reused across servers, versioned,
@@ -479,14 +469,27 @@ Manager work (§7).
     are already unambiguous in the `kubemc.io` group and don't collide
     with vanilla Minecraft vocabulary.
 
-### Model inside an aggregate
-- Aggregate (CRD entity) — at the root of `domain/`
-- Spec, Status, value objects, enums — in `domain/model/`
-- The same structure is used across ALL bounded contexts
+### Wire layer (`api/v1alpha1/`)
+- Flat — `Server`, `ServerSpec`, `ServerStatus`, `ServerPhase` co-located.
+  No `model/` sub-folder.
+- Classes, not records: must extend `CustomResource<Spec,Status>` (records
+  can't extend classes) and Jackson / JOSDK expect bean shape
+  (no-arg ctor + setters).
+
+### Domain layer (`domain/`)
+- Pure aggregate (record) at the root: `Server`, `Proxy`, `ArtifactStore`, …
+- Value objects alongside: `ServerLifecycle`, `DeploymentReadiness`.
+- No `model/` sub-folder. No `io.fabric8.*` / `io.javaoperatorsdk.*`
+  imports — ArchUnit enforces.
+- Domain never re-uses wire POJOs from `api/v1alpha1/`: when a wire
+  type like `RegistryRef` has a domain meaning, it gets a parallel
+  domain-local record (see `config/`).
 
 ### Enums
-- Separate files inside `model/`
-- Examples: `ServerPhase`, `InstallActionType`, `StoreType`
+- Enum in `api/v1alpha1/` when it's part of the wire contract
+  (`ServerPhase`, `InstallActionType`, `StoreType`).
+- Enum in `domain/` when it represents a pure domain state
+  (`ServerLifecycle`).
 
 ---
 
@@ -534,13 +537,6 @@ pair would exist twice and could drift. One ref through the binding
 keeps the graph DRY and makes the binding the single point of truth
 for "plugin X is installed on server Y".
 
-**Why `ConfigFile` was subsumed into `MinecraftServerConfig`:**
-A server-level Config CRD covers everything the old `filemount/ConfigFile`
-did (inline / ConfigMap / Secret file mounting) plus more (Git source,
-reload strategies, log4j defaults) with a single mental model. A
-separate generic file-mount primitive underneath wasn't worth the extra
-CRD for the MVP. The `filemount/` BC is retired.
-
 ---
 
 ## 7. MVP Scope — Where to Start
@@ -555,8 +551,7 @@ value loop:
 4. **`artifact/plugin/PluginCatalog` + `PluginArtifact` + `PluginBinding`** —
    plugins mounted via symlink
 5. **`server/ServerConfig`** — `inline` + `configMap` sources;
-   ships the default stdout-only `log4j2.xml`. Replaces the retired
-   `filemount/ConfigFile`.
+   ships the default stdout-only `log4j2.xml`.
 6. **`server/ServerData`** — whitelist of the five admin JSON files
    (`ops`, `whitelist`, `banned-players`, `banned-ips`, `usercache`)
    with a `periodic` backup strategy and 30-day retention.

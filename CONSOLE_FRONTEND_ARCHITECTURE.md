@@ -107,11 +107,12 @@ not from server-side env.
 
 The KubeMC domain is a graph, not a collection of resources.
 
-**The data shape argument.** A single Console screen — "MinecraftServer
+**The data shape argument.** A single Console screen — "Server
 detail" — needs the Server itself, its bound plugins (via
 `PluginBinding`), bound mods, resource pack, attached world,
-`ConfigFile`s, `DatabaseBinding`, the current `InstallPlan` (if any),
-and the `ServerNetwork` entries referencing it as a backend. In REST
+its `ServerConfig` and `ServerData`, the current `InstallPlan` (if
+any), and the `ServerNetwork` entries referencing it as a backend.
+In REST
 that is either 8–10 round trips or one fat endpoint with a fixed
 response shape. In GraphQL it is one query, and the client decides
 which fields it needs for the current screen.
@@ -434,9 +435,8 @@ app/features/
 ├── trigger-world-backup/
 ├── restore-world-backup/
 ├── upload-plugin-artifact/
-├── edit-config-file/
+├── edit-server-config/
 ├── route-server-in-network/
-├── bind-database/
 ├── switch-server-core/
 └── set-forced-host/
 ```
@@ -463,8 +463,13 @@ frontend code.
 
 ```
 app/entities/
-├── minecraft-server/
+├── server/
+├── server-config/
+├── server-data/
 ├── proxy/
+├── proxy-config/
+├── proxy-data/
+├── proxy-plugin/
 ├── server-core-catalog/
 ├── server-core-artifact/
 ├── proxy-core-catalog/
@@ -472,22 +477,26 @@ app/entities/
 ├── plugin-catalog/
 ├── plugin-artifact/
 ├── plugin-binding/
+├── plugin-config/
+├── plugin-data/
 ├── mod-catalog/
 ├── mod-artifact/
 ├── mod-binding/
+├── mod-config/
+├── mod-data/
 ├── resource-pack-catalog/
 ├── resource-pack-artifact/
 ├── resource-pack-binding/
+├── resource-pack-config/
 ├── install-plan/
 ├── artifact-store/
 ├── server-network/
 ├── world/
-├── config-file/
-├── database-binding/
+├── kubemc-config/
+├── kubemc-console/
 ├── backup-schedule/
 ├── server-backup/
 ├── world-backup/
-├── database-backup/
 └── session/                     ← current user + permissions (frontend-only)
 ```
 
@@ -761,26 +770,20 @@ this document. It is the single most important mapping in the codebase.
 
 | Operator bounded context | Operator CRDs | Frontend entities |
 |---|---|---|
-| `server/` | MinecraftServer, Plugin, Mod, ResourcePack | `minecraft-server` |
-| `proxy/` | MinecraftProxy, ProxyPlugin | `proxy` |
-| `artifact/core` | ServerCoreCatalog, ServerCoreArtifact, ProxyCoreCatalog, ProxyCoreArtifact | `server-core-catalog`, `server-core-artifact`, `proxy-core-catalog`, `proxy-core-artifact` |
-| `artifact/plugin` | PluginCatalog, PluginArtifact, PluginBinding | `plugin-catalog`, `plugin-artifact`, `plugin-binding` |
-| `artifact/mod` | ModCatalog, ModArtifact, ModBinding | `mod-catalog`, `mod-artifact`, `mod-binding` |
-| `artifact/resourcepack` | ResourcePackCatalog, ResourcePackArtifact, ResourcePackBinding | `resource-pack-catalog`, `resource-pack-artifact`, `resource-pack-binding` |
+| `server/` | Server, ServerConfig, ServerData | `server`, `server-config`, `server-data` |
+| `proxy/` | Proxy, ProxyConfig, ProxyData, ProxyPlugin | `proxy`, `proxy-config`, `proxy-data`, `proxy-plugin` |
+| `artifact/servercore` | ServerCoreCatalog, ServerCoreArtifact | `server-core-catalog`, `server-core-artifact` |
+| `artifact/proxycore` | ProxyCoreCatalog, ProxyCoreArtifact | `proxy-core-catalog`, `proxy-core-artifact` |
+| `artifact/plugin` | PluginCatalog, PluginArtifact, PluginBinding, PluginConfig, PluginData | `plugin-catalog`, `plugin-artifact`, `plugin-binding`, `plugin-config`, `plugin-data` |
+| `artifact/mod` | ModCatalog, ModArtifact, ModBinding, ModConfig, ModData | `mod-catalog`, `mod-artifact`, `mod-binding`, `mod-config`, `mod-data` |
+| `artifact/resourcepack` | ResourcePackCatalog, ResourcePackArtifact, ResourcePackBinding, ResourcePackConfig | `resource-pack-catalog`, `resource-pack-artifact`, `resource-pack-binding`, `resource-pack-config` |
 | `artifact/installplan` | InstallPlan | `install-plan` |
 | `storage/` | ArtifactStore | `artifact-store` |
 | `network/` | ServerNetwork | `server-network` |
 | `world/` | World | `world` |
-| `config/` | ConfigFile | `config-file` |
-| `database/` | DatabaseBinding | `database-binding` |
-| `backup/` | BackupSchedule, ServerBackup, WorldBackup, DatabaseBackup | `backup-schedule`, `server-backup`, `world-backup`, `database-backup` |
+| `config/` | KubeMCConfig, KubeMCConsole | `kubemc-config`, `kubemc-console` |
+| `backup/` | BackupSchedule, ServerBackup, WorldBackup | `backup-schedule`, `server-backup`, `world-backup` |
 | — (frontend only) | — | `session` |
-
-`Plugin`, `Mod`, `ResourcePack` from the operator's `server/` package
-are not frontend entities on their own — they are thin wrappers over
-`*Binding` objects in the operator (see `ARCHITECTURE.md`
-§4.2). On the frontend we work directly with `plugin-binding`,
-`mod-binding`, `resource-pack-binding`.
 
 ---
 

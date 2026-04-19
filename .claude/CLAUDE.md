@@ -21,13 +21,19 @@ Which should be used to operate with k8s CRDs of kubemc.io
 
 ## Structure should be like
 
-entity/domain
-entity/application
+Each bounded context has three layers:
+
+entity/api/v1alpha1  — Fabric8 CRD envelope + Spec/Status/enums (wire contract to etcd; classes, not records)
+entity/domain        — pure aggregates (records) and value objects; no Fabric8 / JOSDK imports (ArchUnit enforces)
+entity/application   — Reconcilers, mappers (toDomain / applyStatus), dependent resources
 
 for example:
 
+server/api/v1alpha1
 server/domain
 server/application
+
+See ARCHITECTURE.md §3 and §6 for the full contract.
 
 ## Dev Tooling
 

@@ -10,7 +10,7 @@ import io.fabric8.kubernetes.api.model.apps.DeploymentBuilder;
 import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.CRUDKubernetesDependentResource;
 import io.javaoperatorsdk.operator.processing.dependent.kubernetes.KubernetesDependent;
-import io.kubemc.server.domain.Server;
+import io.kubemc.server.api.v1alpha1.Server;
 
 @KubernetesDependent
 public class ServerDeployment extends CRUDKubernetesDependentResource<Deployment, Server> {

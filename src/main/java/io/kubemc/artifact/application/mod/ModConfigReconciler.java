@@ -4,7 +4,7 @@ import io.javaoperatorsdk.operator.api.reconciler.Context;
 import io.javaoperatorsdk.operator.api.reconciler.ControllerConfiguration;
 import io.javaoperatorsdk.operator.api.reconciler.Reconciler;
 import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
-import io.kubemc.artifact.domain.mod.ModConfig;
+import io.kubemc.artifact.api.v1alpha1.mod.ModConfig;
 
 @ControllerConfiguration
 public class ModConfigReconciler implements Reconciler<ModConfig> {

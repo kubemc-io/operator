@@ -74,27 +74,31 @@ it belongs in `application/service/`).
 ## 3. Package Structure (DDD)
 
 The code is organized by **Bounded Context**, not by object type.
-Each context contains `application/` and `domain/`:
+Each context contains three layers:
 
-- **`domain/`** — aggregates (CRD entities) at the root
-- **`domain/model/`** — Spec, Status, value objects, enums
-- **`application/`** — Reconcilers and business services
+- **`api/v1alpha1/`** — Fabric8 CRD envelope + Spec/Status/enums (flat).
+  The wire contract with etcd. Bean-shaped classes (no-arg ctor + setters)
+  because Jackson and JOSDK expect it.
+- **`domain/`** — pure aggregates (records) and value objects. Zero
+  `io.fabric8.*` / `io.javaoperatorsdk.*` imports; ArchUnit enforces this.
+  State transitions are pure methods that return new instances.
+- **`application/`** — Reconcilers, mappers (`toDomain` / `applyStatus`),
+  dependent resources, and cross-aggregate services.
 
 ```
 io.kubemc
-├── artifact       # Catalog + Artifact + Binding + InstallPlan
-├── backup         # ServerBackup, WorldBackup, Schedule
-├── config         # KubeMCConfig + KubeMCConsole (platform singletons)
-├── filemount      # ConfigFile (per-server file mounts)
+├── artifact       # Catalog + Artifact + Binding + Config + Data + InstallPlan
+├── backup         # ServerBackup, WorldBackup, BackupSchedule
+├── config         # KubeMCConfig + KubeMCConsole (cluster platform singletons)
 ├── network        # ServerNetwork (routing proxy → servers)
-├── proxy          # MinecraftProxy + ProxyPlugin
-├── server         # MinecraftServer + Plugin + Mod + ResourcePack
+├── proxy          # Proxy + ProxyPlugin + ProxyConfig + ProxyData
+├── server         # Server + ServerPlugin + ServerMod + ServerResourcePack + ServerConfig + ServerData
 ├── storage        # ArtifactStore
 └── world          # World
 ```
 
-**Nine bounded contexts** — each self-contained with minimal overlap
-in responsibility.
+**Eight bounded contexts** — each self-contained with minimal overlap
+in responsibility. Databases are out of scope (see §4.8).
 
 ---
 
@@ -107,42 +111,48 @@ cores, plugins, mods, resource packs.
 
 ```
 artifact/
-├── application/
-│   ├── core/
-│   │   ├── ServerCoreCatalogReconciler
-│   │   ├── ServerCoreArtifactReconciler
-│   │   ├── ProxyCoreCatalogReconciler
-│   │   └── ProxyCoreArtifactReconciler
+├── api/v1alpha1/
+│   ├── servercore/
+│   │   ├── ServerCoreArtifact
+│   │   └── ServerCoreCatalog
+│   ├── proxycore/
+│   │   ├── ProxyCoreArtifact
+│   │   └── ProxyCoreCatalog
+│   ├── plugin/        # PluginArtifact / PluginCatalog / PluginBinding + Spec/Status
+│   ├── mod/           # ModArtifact / ModCatalog / ModBinding + Spec/Status
+│   ├── resourcepack/  # ResourcePackArtifact / ResourcePackCatalog / ResourcePackBinding + Spec/Status
+│   └── installplan/   # InstallPlan + InstallAction / InstallActionType / InstallPhase / Spec / Status
+├── domain/
+│   ├── servercore/    # pure records (no Fabric8 / JOSDK imports)
+│   ├── proxycore/
 │   ├── plugin/
-│   │   ├── PluginCatalogReconciler
-│   │   ├── PluginArtifactReconciler
-│   │   └── PluginBindingReconciler
 │   ├── mod/
-│   │   ├── ModCatalogReconciler
-│   │   ├── ModArtifactReconciler
-│   │   └── ModBindingReconciler
 │   ├── resourcepack/
-│   │   ├── ResourcePackCatalogReconciler
-│   │   ├── ResourcePackArtifactReconciler
-│   │   └── ResourcePackBindingReconciler
-│   ├── installplan/
-│   │   └── InstallPlanReconciler
-│   └── service/
-│       ├── ArtifactResolverService
-│       └── InstallPlanService
-└── domain/
-    ├── core/
-    │   ├── ServerCoreArtifact / ServerCoreCatalog
-    │   ├── ProxyCoreArtifact / ProxyCoreCatalog
-    │   └── model/
+│   └── installplan/
+└── application/
+    ├── servercore/
+    │   ├── ServerCoreCatalogReconciler
+    │   └── ServerCoreArtifactReconciler
+    ├── proxycore/
+    │   ├── ProxyCoreCatalogReconciler
+    │   └── ProxyCoreArtifactReconciler
     ├── plugin/
-    │   ├── PluginArtifact / PluginCatalog / PluginBinding
-    │   └── model/
-    ├── mod/ ...
-    ├── resourcepack/ ...
-    └── installplan/
-        ├── InstallPlan
-        └── model/ (InstallAction, InstallActionType, InstallPhase, Spec, Status)
+    │   ├── PluginCatalogReconciler
+    │   ├── PluginArtifactReconciler
+    │   └── PluginBindingReconciler
+    ├── mod/
+    │   ├── ModCatalogReconciler
+    │   ├── ModArtifactReconciler
+    │   └── ModBindingReconciler
+    ├── resourcepack/
+    │   ├── ResourcePackCatalogReconciler
+    │   ├── ResourcePackArtifactReconciler
+    │   └── ResourcePackBindingReconciler
+    ├── installplan/
+    │   └── InstallPlanReconciler
+    └── service/
+        ├── ArtifactResolverService
+        └── InstallPlanService
 ```
 
 **Why core is split into Server/Proxy:**
@@ -163,14 +173,13 @@ changes. Consistent with OLM.
 
 ```
 server/
-├── application/
-│   ├── ServerReconciler
-│   ├── PluginReconciler
-│   ├── ModReconciler
-│   └── ResourcePackReconciler
-└── domain/
-    ├── Server / Plugin / Mod / ResourcePack
-    └── model/
+├── api/v1alpha1/      # Server / ServerConfig / ServerData / ServerPlugin / ServerMod / ServerResourcePack + Spec/Status
+├── domain/            # Server (record) + ServerLifecycle + DeploymentReadiness
+└── application/
+    ├── ServerReconciler / ServerConfigReconciler / ServerDataReconciler
+    ├── ServerPluginReconciler / ServerModReconciler / ServerResourcePackReconciler
+    ├── ServerMapper            # toDomain / applyStatus
+    └── ServerDeployment        # @KubernetesDependent
 ```
 
 The class is named `Server`, but it registers in Kubernetes as
@@ -178,9 +187,10 @@ The class is named `Server`, but it registers in Kubernetes as
 class names stay concise (we are already in the `server` package), while
 the kind in Kubernetes is explicit.
 
-`Plugin`, `Mod`, and `ResourcePack` here are **server-specific wrappers**
-(connections between a server and its artifacts). Effectively they
-reference the corresponding `*Binding` objects in `artifact/`.
+`ServerPlugin`, `ServerMod`, and `ServerResourcePack` here are
+**server-specific wrappers** (connections between a server and its
+artifacts). Effectively they reference the corresponding `*Binding`
+objects in `artifact/`.
 
 ### 4.3 `proxy/` — Minecraft Proxy
 
@@ -188,31 +198,28 @@ Fully symmetric to `server/` but for Velocity / BungeeCord / Waterfall.
 
 ```
 proxy/
-├── application/
-│   ├── ProxyReconciler
-│   └── ProxyPluginReconciler
-└── domain/
-    ├── Proxy / ProxyPlugin
-    └── model/
+├── api/v1alpha1/      # Proxy / ProxyConfig / ProxyData / ProxyPlugin + Spec/Status
+├── domain/            # Proxy / ProxyConfig / ProxyData / ProxyPlugin (records)
+└── application/
+    ├── ProxyReconciler / ProxyConfigReconciler / ProxyDataReconciler
+    └── ProxyPluginReconciler
 ```
 
-No `Mod` — proxies don't support mods, they only work with
+No `ProxyMod` — proxies don't support mods, they only work with
 Bukkit/Velocity plugin APIs.
 
 ### 4.4 `network/` — Proxy ↔ Servers Routing
 
 ```
 network/
-├── application/
-│   └── ServerNetworkReconciler
-└── domain/
-    ├── ServerNetwork
-    └── model/
-        ├── BackendRef     # reference to a Server as a backend
-        ├── ForcedHost     # hostname-based routing
-        ├── RoutingRule
-        ├── ServerNetworkSpec
-        └── ServerNetworkStatus
+├── api/v1alpha1/
+│   ├── ServerNetwork / ServerNetworkSpec / ServerNetworkStatus
+│   ├── BackendRef      # reference to a Server as a backend
+│   ├── ForcedHost      # hostname-based routing
+│   └── RoutingRule
+├── domain/             # ServerNetwork (record)
+└── application/
+    └── ServerNetworkReconciler
 ```
 
 Without this, it's unclear how a proxy learns about servers. `ServerNetwork`
@@ -241,16 +248,14 @@ Zot (OCI registry) running on top of Garage (S3), as described in
 
 ```
 storage/
-├── application/
-│   └── ArtifactStoreReconciler
-└── domain/
-    ├── ArtifactStore
-    └── model/
-        ├── ArtifactStoreSpec
-        ├── ArtifactStoreStatus
-        ├── StoreType       # enum: Shared | Distributed
-        ├── StoreVolume     # per-node volume info
-        └── StorageBackend  # OCI | NFS | CephFS | LocalPath
+├── api/v1alpha1/
+│   ├── ArtifactStore / ArtifactStoreSpec / ArtifactStoreStatus
+│   ├── StoreType       # enum: Shared | Distributed
+│   ├── StoreVolume     # per-node volume info
+│   └── StorageBackend  # OCI | NFS | CephFS | LocalPath
+├── domain/             # ArtifactStore (record)
+└── application/
+    └── ArtifactStoreReconciler
 ```
 
 **Conceptual separation:**
@@ -284,13 +289,12 @@ Shared mode is used; otherwise Distributed.
 
 ```
 backup/
-├── application/
-│   ├── BackupScheduleReconciler
-│   ├── ServerBackupReconciler
-│   └── WorldBackupReconciler
-└── domain/
-    ├── BackupSchedule / ServerBackup / WorldBackup
-    └── model/
+├── api/v1alpha1/       # BackupSchedule / ServerBackup / WorldBackup + Spec/Status
+├── domain/             # BackupSchedule / ServerBackup / WorldBackup (records)
+└── application/
+    ├── BackupScheduleReconciler
+    ├── ServerBackupReconciler
+    └── WorldBackupReconciler
 ```
 
 `BackupSchedule` is a cron-like CRD that triggers creation of concrete
@@ -299,23 +303,14 @@ Backup objects on schedule.
 Backup destinations are defined in `STORAGE_ARCHITECTURE.md` — world
 backups go to Garage (S3) via Longhorn's native backup target.
 
-### 4.7 `filemount/` — Per-Server Configuration Files
+### 4.7 Per-Server Configuration Files
 
-```
-filemount/
-├── application/
-│   └── ConfigFileReconciler
-└── domain/
-    ├── ConfigFile
-    └── model/
-```
-
-A thin wrapper around ConfigMap/Secret that declares "this set of files
-mounts into this server at these paths". Allows declarative management of
-`server.properties`, `paper-global.yml`, plugin configs, etc.
-
-The BC is named `filemount/` (not `config/`) because the `config/` name
-is reserved for the OKD-style platform config — see §4.10.
+Handled by `server/ServerConfig` + `server/ServerData` (and the proxy /
+plugin / mod / resource-pack analogues). `ServerConfig` owns
+declarative file content (the `server.properties`, `paper-global.yml`,
+plugin configs); `ServerData` owns runtime state paths and retention.
+Both reference their owning workload via `spec.serverRef` /
+`spec.proxyRef`.
 
 ### 4.8 Databases — Out of Scope
 
@@ -335,11 +330,10 @@ out.
 
 ```
 world/
-├── application/
-│   └── WorldReconciler
-└── domain/
-    ├── World
-    └── model/
+├── api/v1alpha1/       # World / WorldSpec / WorldStatus
+├── domain/             # World (record)
+└── application/
+    └── WorldReconciler
 ```
 
 A world as a standalone CRD — can be reused across servers, versioned,
@@ -352,15 +346,16 @@ World backups live in Garage via Longhorn's S3 backup target.
 
 ```
 config/
-├── application/
-│   ├── KubeMCConfigReconciler
-│   └── KubeMCConsoleReconciler
-└── domain/
-    ├── KubeMCConfig / KubeMCConsole
-    └── model/
-        ├── KubeMCConfigSpec / KubeMCConfigStatus
-        ├── KubeMCConsoleSpec / KubeMCConsoleStatus
-        ├── RegistryRef / ObjectStoreRef / BlockStoreRef / DatabaseRef
+├── api/v1alpha1/
+│   ├── KubeMCConfig / KubeMCConfigSpec / KubeMCConfigStatus
+│   ├── KubeMCConsole / KubeMCConsoleSpec / KubeMCConsoleStatus
+│   └── RegistryRef / ObjectStoreRef / BlockStoreRef
+├── domain/
+│   ├── KubeMCConfig / KubeMCConsole (records)
+│   └── RegistryRef / ObjectStoreRef / BlockStoreRef (domain-local value records)
+└── application/
+    ├── KubeMCConfigReconciler
+    └── KubeMCConsoleReconciler
 ```
 
 **API group:** `config.kubemc.io/v1alpha1` — mirrors OKD's
@@ -461,14 +456,27 @@ described in `STORAGE_ARCHITECTURE.md`:
 - Class `Server` → CRD `kind: MinecraftServer` via annotations
 - Class `Proxy` → CRD `kind: MinecraftProxy`
 
-### Model inside an aggregate
-- Aggregate (CRD entity) — at the root of `domain/`
-- Spec, Status, value objects, enums — in `domain/model/`
-- The same structure is used across ALL bounded contexts
+### Wire layer (`api/v1alpha1/`)
+- Flat — `Server`, `ServerSpec`, `ServerStatus`, `ServerPhase` co-located.
+  No `model/` sub-folder.
+- Classes, not records: must extend `CustomResource<Spec,Status>` (records
+  can't extend classes) and Jackson / JOSDK expect bean shape
+  (no-arg ctor + setters).
+
+### Domain layer (`domain/`)
+- Pure aggregate (record) at the root: `Server`, `Proxy`, `ArtifactStore`, …
+- Value objects alongside: `ServerLifecycle`, `DeploymentReadiness`.
+- No `model/` sub-folder. No `io.fabric8.*` / `io.javaoperatorsdk.*`
+  imports — ArchUnit enforces.
+- Domain never re-uses wire POJOs from `api/v1alpha1/`: when a wire
+  type like `RegistryRef` has a domain meaning, it gets a parallel
+  domain-local record (see `config/`).
 
 ### Enums
-- Separate files inside `model/`
-- Examples: `ServerPhase`, `InstallActionType`, `StoreType`
+- Enum in `api/v1alpha1/` when it's part of the wire contract
+  (`ServerPhase`, `InstallActionType`, `StoreType`).
+- Enum in `domain/` when it represents a pure domain state
+  (`ServerLifecycle`).
 
 ---
 
@@ -514,7 +522,7 @@ Implementing all 9 contexts at once is not feasible. The minimal
 value loop:
 
 1. **`server/Server`** — basic Minecraft server launch via CRD
-2. **`artifact/core/ServerCoreCatalog` + `ServerCoreArtifact`** —
+2. **`artifact/servercore/ServerCoreCatalog` + `ServerCoreArtifact`** —
    declarative management of Paper/Purpur/Fabric
 3. **`storage/ArtifactStore`** — where downloaded jars go
 4. **`artifact/plugin/PluginCatalog` + `PluginArtifact` + `PluginBinding`** —
