@@ -1,0 +1,7 @@
+apiVersion: kubemc.io/v1alpha1
+kind: Server
+metadata:
+  name: hello
+spec:
+  version: "1.21.1"
+  eula: true

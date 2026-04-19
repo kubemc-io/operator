@@ -312,9 +312,10 @@ interfaces (CSI for block, S3 API for object).
 
 ## 5. What KubeMC Does NOT Manage
 
-**Databases** — KubeMC does not deploy or manage databases. This is
-handled by `DatabaseBinding` (see `ARCHITECTURE.md` §4.8), which acts as
-an adapter to externally managed databases (CloudNativePG, AWS RDS, etc.).
+**Databases** — KubeMC does not deploy, manage, or adapt databases at
+all (see `ARCHITECTURE.md` §4.8). Plugins that need a database use a
+user-provided Secret pointing to whatever the user runs externally
+(CloudNativePG, AWS RDS, Percona, plain Postgres, etc.).
 
 **Rook-Ceph** — Not included as a managed component. Users who already
 have Ceph can provide it as an external CSI backend. KubeMC will not

@@ -1,0 +1,23 @@
+apiVersion: config.kubemc.io/v1alpha1
+kind: KubeMCConfig
+metadata:
+  name: cluster
+spec:
+  registry:
+    kind: OCI
+    endpoint: http://zot.kubemc-system.svc:5000
+    pullSecretRef: zot-pull
+  objectStore:
+    kind: S3
+    endpoint: http://garage.kubemc-system.svc:3900
+    bucket: kubemc-artifacts
+    credentialsRef: garage-creds
+  blockStore:
+    storageClass: longhorn
+---
+apiVersion: config.kubemc.io/v1alpha1
+kind: KubeMCConsole
+metadata:
+  name: cluster
+spec:
+  host: console.kubemc.local

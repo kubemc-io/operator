@@ -1,0 +1,16 @@
+package io.kubemc.artifact.application.mod;
+
+import io.javaoperatorsdk.operator.api.reconciler.Context;
+import io.javaoperatorsdk.operator.api.reconciler.ControllerConfiguration;
+import io.javaoperatorsdk.operator.api.reconciler.Reconciler;
+import io.javaoperatorsdk.operator.api.reconciler.UpdateControl;
+import io.kubemc.artifact.domain.mod.ModData;
+
+@ControllerConfiguration
+public class ModDataReconciler implements Reconciler<ModData> {
+
+    @Override
+    public UpdateControl<ModData> reconcile(ModData resource, Context<ModData> context) {
+        return UpdateControl.noUpdate();
+    }
+}

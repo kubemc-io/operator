@@ -3,7 +3,7 @@ package io.kubemc.server.domain.model;
 public class ServerSpec {
 
     private String version;
-    private int replicas;
+    private boolean eula;
 
     public String getVersion() {
         return version;
@@ -13,11 +13,11 @@ public class ServerSpec {
         this.version = version;
     }
 
-    public int getReplicas() {
-        return replicas;
+    public boolean isEula() {
+        return eula;
     }
 
-    public void setReplicas(int replicas) {
-        this.replicas = replicas;
+    public void setEula(boolean eula) {
+        this.eula = eula;
     }
 }

@@ -71,19 +71,20 @@ Each context contains `application/` and `domain/`:
 
 ```
 io.kubemc
-├── artifact       # Catalog + Artifact + Binding + InstallPlan
-├── backup         # ServerBackup, WorldBackup, DatabaseBackup, Schedule
-├── config         # ConfigFile
-├── database       # DatabaseBinding
+├── artifact       # Catalog + Artifact + Binding + Config + Data + InstallPlan
+├── backup         # ServerBackup, WorldBackup, BackupSchedule
+├── config         # KubeMCConfig + KubeMCConsole (cluster platform singletons)
 ├── network        # ServerNetwork (routing proxy → servers)
-├── proxy          # MinecraftProxy + ProxyPlugin
-├── server         # MinecraftServer + Plugin + Mod + ResourcePack
+├── proxy          # Proxy + ProxyPlugin + ProxyConfig + ProxyData
+├── server         # Server + ServerPlugin + ServerMod + ServerResourcePack + ServerConfig + ServerData
 ├── storage        # ArtifactStore
 └── world          # World
 ```
 
-**Nine bounded contexts** — each self-contained with minimal overlap
-in responsibility.
+**Eight bounded contexts** — each self-contained with minimal overlap
+in responsibility. Databases are out of scope: KubeMC does not manage
+them and does not wrap them; operators exist for that (CloudNativePG,
+Percona, etc.).
 
 ---
 
@@ -105,15 +106,20 @@ artifact/
 │   ├── plugin/
 │   │   ├── PluginCatalogReconciler
 │   │   ├── PluginArtifactReconciler
-│   │   └── PluginBindingReconciler
+│   │   ├── PluginBindingReconciler
+│   │   ├── PluginConfigReconciler
+│   │   └── PluginDataReconciler
 │   ├── mod/
 │   │   ├── ModCatalogReconciler
 │   │   ├── ModArtifactReconciler
-│   │   └── ModBindingReconciler
+│   │   ├── ModBindingReconciler
+│   │   ├── ModConfigReconciler
+│   │   └── ModDataReconciler
 │   ├── resourcepack/
 │   │   ├── ResourcePackCatalogReconciler
 │   │   ├── ResourcePackArtifactReconciler
-│   │   └── ResourcePackBindingReconciler
+│   │   ├── ResourcePackBindingReconciler
+│   │   └── ResourcePackConfigReconciler
 │   ├── installplan/
 │   │   └── InstallPlanReconciler
 │   └── service/
@@ -126,13 +132,27 @@ artifact/
     │   └── model/
     ├── plugin/
     │   ├── PluginArtifact / PluginCatalog / PluginBinding
+    │   ├── PluginConfig / PluginData
+    │   └── model/ (PluginConfigSpec/Status, PluginDataSpec/Status;
+    │               ConfigSource / ReloadStrategy / BackupStrategy — planned v1.5+)
+    ├── mod/
+    │   ├── ModArtifact / ModCatalog / ModBinding
+    │   ├── ModConfig / ModData
     │   └── model/
-    ├── mod/ ...
-    ├── resourcepack/ ...
+    ├── resourcepack/
+    │   ├── ResourcePackArtifact / ResourcePackCatalog / ResourcePackBinding
+    │   ├── ResourcePackConfig
+    │   └── model/
     └── installplan/
         ├── InstallPlan
         └── model/ (InstallAction, InstallActionType, InstallPhase, Spec, Status)
 ```
+
+**Config/Data linkage:** `PluginConfig`/`PluginData` (and the mod/resource-pack
+analogues) reference their workload via `spec.bindingRef` → `PluginBinding`.
+PluginBinding remains the single composition point of (artifact, workload);
+Config and Data inherit that composition by reference rather than carrying
+their own `artifactRef` + `serverRef`. See §4.9 for the full pattern.
 
 **Why core is split into Server/Proxy:**
 They are architecturally symmetric (both are "cores" on which plugins run),
@@ -154,22 +174,46 @@ changes. Consistent with OLM.
 server/
 ├── application/
 │   ├── ServerReconciler
-│   ├── PluginReconciler
-│   ├── ModReconciler
-│   └── ResourcePackReconciler
+│   ├── ServerPluginReconciler
+│   ├── ServerModReconciler
+│   ├── ServerResourcePackReconciler
+│   ├── ServerConfigReconciler
+│   └── ServerDataReconciler
 └── domain/
-    ├── Server / Plugin / Mod / ResourcePack
+    ├── Server / ServerPlugin / ServerMod / ServerResourcePack
+    ├── ServerConfig / ServerData
     └── model/
 ```
 
-The class is named `Server`, but it registers in Kubernetes as
-`kind: MinecraftServer` via `@Group` / `@Kind` annotations. This matters:
-class names stay concise (we are already in the `server` package), while
-the kind in Kubernetes is explicit.
+The class is named `Server`; its CRD kind is the fabric8 default (`Server`,
+under group `kubemc.io`). `ServerConfig` and `ServerData`, by contrast,
+carry an explicit `@Kind` because the desired kind diverges from the
+class name: `kind: MinecraftServerConfig` and `kind: MinecraftServerData`
+respectively. See §5 for the full `@Kind` rule.
 
-`Plugin`, `Mod`, and `ResourcePack` here are **server-specific wrappers**
-(connections between a server and its artifacts). Effectively they
-reference the corresponding `*Binding` objects in `artifact/`.
+`ServerPlugin`, `ServerMod`, and `ServerResourcePack` here are
+**server-specific wrappers** (connections between a server and its
+artifacts). Effectively they reference the corresponding `*Binding`
+objects in `artifact/`.
+
+`ServerConfig` owns the human-authored files that drive the server's
+behavior: `server.properties`, `paper-global.yml`,
+`paper-world-defaults.yml`, `bukkit.yml`, `spigot.yml`, `commands.yml`,
+and — by default — a shipped `log4j2.xml` that strips the file appender
+so logs flow only through stdout (and therefore into Loki, per
+`STORAGE_ARCHITECTURE.md` §3.4). Sources are `inline` or `configMap` at
+MVP; `git` and `jarDefault` come later. This CRD subsumes the former
+`filemount/ConfigFile` — there is no separate file-mount primitive.
+
+`ServerData` owns runtime administrative state on a **whitelist**: only
+explicitly listed files are backed up, so new Minecraft releases and
+third-party plugins cannot leak state into the backup. The default
+whitelist is `ops.json`, `whitelist.json`, `banned-players.json`,
+`banned-ips.json`, `usercache.json`. Backup strategy for MVP is
+`periodic` with a configurable interval and retention. Explicit
+exclusions (each has its own home): worlds → `World` / `WorldBackup`,
+plugin state → `PluginData`, plugin-internal logs → out of scope
+entirely.
 
 ### 4.3 `proxy/` — Minecraft Proxy
 
@@ -179,14 +223,25 @@ Fully symmetric to `server/` but for Velocity / BungeeCord / Waterfall.
 proxy/
 ├── application/
 │   ├── ProxyReconciler
-│   └── ProxyPluginReconciler
+│   ├── ProxyPluginReconciler
+│   ├── ProxyConfigReconciler
+│   └── ProxyDataReconciler
 └── domain/
     ├── Proxy / ProxyPlugin
+    ├── ProxyConfig / ProxyData
     └── model/
 ```
 
 No `Mod` — proxies don't support mods, they only work with
 Bukkit/Velocity plugin APIs.
+
+`ProxyConfig` and `ProxyData` are the proxy-side analogues of
+`ServerConfig` and `ServerData`. `ProxyConfig` covers the human-edited
+files (e.g. `velocity.toml`, `config.yml` for BungeeCord) with the same
+source set as `ServerConfig`. `ProxyData` tracks proxy-level admin state
+with the same whitelist discipline. Kinds (via `@Kind`):
+`MinecraftProxyConfig`, `MinecraftProxyData`. The `Proxy` aggregate
+itself uses the fabric8 default kind (`Proxy`).
 
 ### 4.4 `network/` — Proxy ↔ Servers Routing
 
@@ -262,62 +317,51 @@ backup/
 ├── application/
 │   ├── BackupScheduleReconciler
 │   ├── ServerBackupReconciler
-│   ├── WorldBackupReconciler
-│   └── DatabaseBackupReconciler
+│   └── WorldBackupReconciler
 └── domain/
-    ├── BackupSchedule / ServerBackup / WorldBackup / DatabaseBackup
+    ├── BackupSchedule / ServerBackup / WorldBackup
     └── model/
 ```
 
 `BackupSchedule` is a cron-like CRD that triggers creation of concrete
-Backup objects on schedule.
+Backup objects on schedule. Database backups are deliberately absent —
+databases are out of scope for KubeMC; defer to the managing database
+operator (CloudNativePG etc.) for that concern.
 
-### 4.7 `config/` — Configuration Files
+`ServerData` (§4.2) is a separate, independently-scheduled construct
+covering server-level admin state; it lives in `server/`, not here.
+
+### 4.7 `config/` — Cluster Platform Singletons
 
 ```
 config/
 ├── application/
-│   └── ConfigFileReconciler
+│   ├── KubeMCConfigReconciler
+│   └── KubeMCConsoleReconciler
 └── domain/
-    ├── ConfigFile
+    ├── KubeMCConfig / KubeMCConsole
     └── model/
 ```
 
-A thin wrapper around ConfigMap/Secret that declares "this set of files
-mounts into this server at these paths". Allows declarative management of
-`server.properties`, `paper-global.yml`, plugin configs, etc.
+`config/` holds **cluster-scoped** platform singletons, analogous to
+`config.openshift.io` in OKD. CRDs here live under the
+`config.kubemc.io` API group (everything else is `kubemc.io`).
 
-### 4.8 `database/` — Database Attachment
+- **`KubeMCConfig`** — the cluster singleton (convention
+  `metadata.name: cluster`) with abstract backend references:
+  `registry` (OCI; default Zot), `objectStore` (S3; default Garage),
+  `blockStore` (StorageClass; default Longhorn), `logs` (Loki, later).
+  Vendors are swappable without touching the CRD surface.
+- **`KubeMCConsole`** — the console deployment contract (image, route,
+  OIDC settings).
 
-```
-database/
-├── application/
-│   └── DatabaseBindingReconciler
-└── domain/
-    ├── DatabaseBinding
-    └── model/
-        ├── ConnectionInfo
-        ├── DatabaseType    # enum: postgres | mysql | mariadb | sqlite
-        ├── ExposureType    # enum: envVars | configFile
-        ├── DatabaseBindingSpec
-        └── DatabaseBindingStatus
-```
+**Per-resource configuration does not live here.** `server.properties`,
+plugin `config.yml`, and similar human-authored files are owned by the
+resource's own BC via the Config/Data pattern — see §4.9. The former
+`filemount/ConfigFile` primitive has been subsumed by
+`MinecraftServerConfig` (§4.2).
 
-**Key design decision: KubeMC does NOT manage databases itself.**
-
-Database management is a huge domain (CloudNativePG, Percona Operator,
-Vitess, etc.). Reinventing it makes no sense. Instead, `DatabaseBinding`
-acts as an **adapter**:
-
-- The user creates the database however they want (managed or external)
-- The user creates a Secret with credentials
-- `DatabaseBinding` points to where the database is and how to expose it
-  to the plugin
-
-This gives freedom of choice (AWS RDS, CNPG, Percona, external Postgres)
-and keeps KubeMC from becoming yet another database operator.
-
-### 4.9 `world/` — Minecraft Worlds
+### 4.8 `world/` — Minecraft Worlds
 
 ```
 world/
@@ -331,14 +375,109 @@ world/
 A world as a standalone CRD — can be reused across servers, versioned,
 shared.
 
+### 4.9 Config/Data Separation Pattern
+
+Every stateful resource in KubeMC is modeled as **three orthogonal planes**:
+
+- **Artifact** — the binary (JAR, core). Source of truth: Zot / OCI registry.
+- **Config** — human-authored declarative configuration. Source of truth:
+  Git (or inline / ConfigMap as fallback).
+- **Data** — machine-written runtime state. Source of truth: Garage / S3
+  via a strategy appropriate to the file type.
+
+This mirrors the classic config plane / data plane split: humans edit
+Config, machines write Data, and binaries live next to neither. Each plane
+has its own change cadence, review process, backup strategy, and
+retention policy — so bundling them into a single CRD would couple three
+unrelated lifecycles.
+
+#### Resource matrix
+
+| Resource      | Artifact                      | Config                  | Data                  | BC                         |
+|---------------|-------------------------------|-------------------------|-----------------------|----------------------------|
+| Server        | `MinecraftServerCoreArtifact` | `MinecraftServerConfig` | `MinecraftServerData` | `server/`                  |
+| Proxy         | `MinecraftProxyCoreArtifact`  | `MinecraftProxyConfig`  | `MinecraftProxyData`  | `proxy/`                   |
+| Plugin        | `PluginArtifact`              | `PluginConfig`          | `PluginData`          | `artifact/plugin/`         |
+| Mod           | `ModArtifact`                 | `ModConfig`             | `ModData`             | `artifact/mod/`            |
+| Resource Pack | `ResourcePackArtifact`        | `ResourcePackConfig`    | —                     | `artifact/resourcepack/`   |
+
+Resource packs have no runtime state, so no Data CRD.
+
+#### Linkage
+
+- **Server / Proxy** Config and Data reference the workload directly via
+  `spec.serverRef` / `spec.proxyRef`.
+- **Plugin / Mod / ResourcePack** Config and Data reference a `*Binding`
+  via `spec.bindingRef`. `PluginBinding` (and siblings) remain the single
+  composition point of `(artifact, workload)`; Config and Data inherit
+  that composition by reference rather than carrying their own
+  `artifactRef` + `workloadRef`. One ref per CRD keeps the graph DRY and
+  prevents drift between duplicate pairs.
+
+#### Config sources (sealed)
+
+- `inline` — content embedded in the spec. **MVP.**
+- `configMap` — reference an existing ConfigMap/Secret. **MVP.**
+- `git` — repo + path + ref, synced by the reconciler. *v1.5.*
+- `jarDefault` — extract defaults from the artifact JAR and bootstrap
+  them into Git. *v2.*
+
+#### Data strategies (sealed)
+
+- `periodic` — copy every N minutes. Fits small JSON (ops/whitelist/bans).
+  **MVP.**
+- `litestream` — streaming replication for SQLite. *v1.5.*
+- `onChange` — inotify-driven. *v2.*
+
+#### Ownership boundary
+
+KubeMC owns spec, deployment, health, runtime logs, and
+security-critical admin state (ops / whitelist / bans). KubeMC does
+**not** own plugin-internal concerns: custom SQLite schemas, debug
+files written directly via `FileWriter`, plugin-specific log formats.
+This boundary is what keeps the project from devolving into a per-plugin
+adapter catalog.
+
+#### Logging
+
+The default `log4j2.xml` shipped by `MinecraftServerConfig` removes the
+file appender; all logs flow through stdout and are captured by Loki
+(see `STORAGE_ARCHITECTURE.md` §3.4). Plugin-internal file logs
+(`/plugins/<name>/logs/*.log`) are explicitly out of scope — users
+configure size/retention through the plugin's own `config.yml`.
+
+#### MVP callout
+
+For the MVP, only Server gets Config and Data: `inline` + `configMap`
+sources on `MinecraftServerConfig`; `periodic` strategy on
+`MinecraftServerData` with a 30-day retention. Plugin / Mod /
+ResourcePack Config and Data ship alongside the Plugin Lifecycle
+Manager work (§7).
+
 ---
 
 ## 5. Naming Conventions
 
 ### Java classes
-- **No `Minecraft` prefix** — we are already in the `server`/`proxy` package
-- Class `Server` → CRD `kind: MinecraftServer` via annotations
-- Class `Proxy` → CRD `kind: MinecraftProxy`
+- **No `Minecraft` prefix on class names** — we are already in the
+  `server`/`proxy` package. Classes stay short: `Server`, `Proxy`,
+  `ServerConfig`, `ProxyData`, `PluginConfig`, etc.
+
+### `@Kind` rule
+- `@Kind` is used **only when the desired kind on the wire differs from
+  the simple class name**. Otherwise the fabric8 default (class name)
+  applies.
+- Classes that carry `@Kind` today:
+  - `ServerConfig` → `kind: MinecraftServerConfig`
+  - `ServerData` → `kind: MinecraftServerData`
+  - `ProxyConfig` → `kind: MinecraftProxyConfig`
+  - `ProxyData` → `kind: MinecraftProxyData`
+- Classes that do **not** carry `@Kind` (kind defaults to the class name):
+  - `Server`, `Proxy` — revisit later if disambiguation is needed
+  - `ServerPlugin`, `ServerMod`, `ServerResourcePack`, `ProxyPlugin`
+  - Plugin / Mod / ResourcePack Config and Data — "Plugin" and "Mod"
+    are already unambiguous in the `kubemc.io` group and don't collide
+    with vanilla Minecraft vocabulary.
 
 ### Model inside an aggregate
 - Aggregate (CRD entity) — at the root of `domain/`
@@ -375,20 +514,38 @@ Store = instance/entity. Storage = concept/abstraction. CRDs use
 instance semantics. Consistent with Kubernetes naming (PersistentVolume,
 CatalogSource — not Storage).
 
-**Why DatabaseBinding, not Database:**
-KubeMC does not manage databases. `Binding` more accurately reflects the
-role — it's an **attachment** of an existing database to a workload.
-
 **Why all Reconcilers live in a single operator:**
 Simpler deployment, single configuration point. Separation is enforced
 at the controller level inside the process (like OLM Operator vs Catalog
 Operator).
 
+**Why Config and Data are split out from the Artifact:**
+Config is human-authored and belongs in Git (diffable, reviewable,
+revertable via `git checkout`). Data is machine-written and belongs in
+S3 via periodic snapshots or Litestream. The artifact itself is an
+immutable binary in an OCI registry. Three change cadences, three
+review models, three retention policies — bundling them into one CRD
+would couple lifecycles that have nothing in common.
+
+**Why `bindingRef` instead of direct dual refs on plugin Config/Data:**
+`PluginBinding` (and siblings) already compose `(artifact, workload)`.
+If `PluginConfig` carried its own `artifactRef` + `serverRef`, the same
+pair would exist twice and could drift. One ref through the binding
+keeps the graph DRY and makes the binding the single point of truth
+for "plugin X is installed on server Y".
+
+**Why `ConfigFile` was subsumed into `MinecraftServerConfig`:**
+A server-level Config CRD covers everything the old `filemount/ConfigFile`
+did (inline / ConfigMap / Secret file mounting) plus more (Git source,
+reload strategies, log4j defaults) with a single mental model. A
+separate generic file-mount primitive underneath wasn't worth the extra
+CRD for the MVP. The `filemount/` BC is retired.
+
 ---
 
 ## 7. MVP Scope — Where to Start
 
-Implementing all 9 contexts at once is not feasible. The minimal
+Implementing all 8 contexts at once is not feasible. The minimal
 value loop:
 
 1. **`server/Server`** — basic Minecraft server launch via CRD
@@ -397,13 +554,21 @@ value loop:
 3. **`storage/ArtifactStore`** — where downloaded jars go
 4. **`artifact/plugin/PluginCatalog` + `PluginArtifact` + `PluginBinding`** —
    plugins mounted via symlink
+5. **`server/ServerConfig`** — `inline` + `configMap` sources;
+   ships the default stdout-only `log4j2.xml`. Replaces the retired
+   `filemount/ConfigFile`.
+6. **`server/ServerData`** — whitelist of the five admin JSON files
+   (`ops`, `whitelist`, `banned-players`, `banned-ips`, `usercache`)
+   with a `periodic` backup strategy and 30-day retention.
 
 After that:
-- ProxyCore + Proxy
+- ProxyCore + Proxy (with `ProxyConfig` + `ProxyData`)
 - ServerNetwork
-- Mods
-- ResourcePacks
-- Backup, Config, Database, World — in any order, based on need
+- Mods (with `ModConfig` + `ModData`)
+- ResourcePacks (with `ResourcePackConfig`)
+- `PluginConfig` + `PluginData`
+- Backup, World — in any order, based on need
+- Git source for `*Config` (v1.5); Litestream for `PluginData` (v1.5)
 
 ---
 
@@ -416,8 +581,6 @@ Where ideas came from:
   Minecraft artifacts instead of Kubernetes operators.
 - **Pterodactyl** — UX reference for game server management
   (but it is not Kubernetes-native).
-- **CloudNativePG** — how a proper "smart" database operator is built,
-  and why we deliberately do NOT reinvent it.
 - **lexfrei/minecraft-operator** — the closest existing Kubernetes
   operator for Paper; worth borrowing its compatibility solver concept.
 
