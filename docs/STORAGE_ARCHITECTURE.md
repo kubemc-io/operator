@@ -4,7 +4,7 @@ This document describes the storage architecture of KubeMC: what components
 are used, why they were chosen, how they map to deployment modes, and what
 each layer is responsible for.
 
-This document is a companion to `ARCHITECTURE.md` (operator bounded contexts).
+This document is a companion to `OPERATOR_ARCHITECTURE.md` (operator bounded contexts).
 It covers infrastructure-level storage decisions, not CRD design.
 
 ---
@@ -313,7 +313,7 @@ interfaces (CSI for block, S3 API for object).
 ## 5. What KubeMC Does NOT Manage
 
 **Databases** — KubeMC does not deploy, manage, or adapt databases at
-all (see `ARCHITECTURE.md` §4.8). Plugins that need a database use a
+all (see `OPERATOR_ARCHITECTURE.md` §3). Plugins that need a database use a
 user-provided Secret pointing to whatever the user runs externally
 (CloudNativePG, AWS RDS, Percona, plain Postgres, etc.).
 

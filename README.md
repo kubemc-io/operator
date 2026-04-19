@@ -53,6 +53,15 @@ You can then execute your native executable with: `./target/operator-1.0.0-SNAPS
 
 If you want to learn more about building native executables, please consult <https://quarkus.io/guides/maven-tooling>.
 
+## Documentation
+
+Architecture docs live in [`docs/`](docs/):
+
+- [`docs/OPERATOR_ARCHITECTURE.md`](docs/OPERATOR_ARCHITECTURE.md) — operator bounded contexts and CRDs
+- [`docs/STORAGE_ARCHITECTURE.md`](docs/STORAGE_ARCHITECTURE.md) — storage stack (Longhorn, Garage, Zot, Loki)
+- [`docs/CONSOLE_FRONTEND_ARCHITECTURE.md`](docs/CONSOLE_FRONTEND_ARCHITECTURE.md) — Console frontend (Nuxt + FSD)
+- [`docs/AUTH_ARCHITECTURE.md`](docs/AUTH_ARCHITECTURE.md) — auth stack (Dex + Kubernetes RBAC)
+
 ## Related Guides
 
 - Operator SDK ([guide](https://docs.quarkiverse.io/quarkus-operator-sdk/dev/index.html)): Quarkus extension for the Java Operator SDK (https://javaoperatorsdk.io)

@@ -33,7 +33,16 @@ server/api/v1alpha1
 server/domain
 server/application
 
-See ARCHITECTURE.md §3 and §6 for the full contract.
+See `docs/OPERATOR_ARCHITECTURE.md` §3 and §6 for the full contract.
+
+## Documentation
+
+All architecture docs live in `docs/`:
+
+- `docs/OPERATOR_ARCHITECTURE.md` — operator bounded contexts and CRDs
+- `docs/STORAGE_ARCHITECTURE.md` — storage stack (Longhorn, Garage, Zot, Loki)
+- `docs/CONSOLE_FRONTEND_ARCHITECTURE.md` — Console frontend (Nuxt + FSD)
+- `docs/AUTH_ARCHITECTURE.md` — auth stack (Dex + Kubernetes RBAC)
 
 ## Dev Tooling
 

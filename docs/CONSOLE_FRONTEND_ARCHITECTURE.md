@@ -5,7 +5,7 @@ the technology stack, why each piece was chosen, the architectural style
 (Feature-Sliced Design adapted for Nuxt 4), the layer structure, and how
 the frontend integrates with the backend over GraphQL.
 
-This document is a companion to `ARCHITECTURE.md` and
+This document is a companion to `OPERATOR_ARCHITECTURE.md` and
 `STORAGE_ARCHITECTURE.md`. The operator document covers the bounded
 contexts inside the Quarkus operator. The storage document covers the
 infrastructure storage stack. This document covers only the **Console
@@ -123,7 +123,7 @@ edges. Modelling them as graph edges on the wire is the direct
 representation.
 
 **The contract argument.** The GraphQL schema becomes the explicit
-contract between `ARCHITECTURE.md`'s bounded contexts and
+contract between `OPERATOR_ARCHITECTURE.md`'s bounded contexts and
 this document's entities. A `@Type MinecraftServer` on the Quarkus
 backend maps one-to-one onto `entities/minecraft-server` on the
 frontend. Enums (`ServerPhase`, `InstallActionType`, `StoreType`) are
@@ -226,7 +226,7 @@ slice are private. Enforceable with linter rules.
 ### 6.4 Why FSD fits KubeMC specifically
 
 The operator already has nine bounded contexts (see
-`ARCHITECTURE.md` §3). FSD gives the frontend a structure
+`OPERATOR_ARCHITECTURE.md` §3). FSD gives the frontend a structure
 where these same boundaries are preserved: one operator bounded
 context maps to one or more FSD entities, and the rest of the UI
 (widgets, features, pages) composes them without erasing the
@@ -458,7 +458,7 @@ app/features/bind-plugin-to-server/
 ### 8.5 `app/entities/` — Domain Objects
 
 Entities map almost one-to-one onto operator bounded contexts. This is
-the **primary bridge** between `ARCHITECTURE.md` and the
+the **primary bridge** between `OPERATOR_ARCHITECTURE.md` and the
 frontend code.
 
 ```
@@ -765,7 +765,7 @@ static client assets (`/`, `/_nuxt/*`) **and** the BFF endpoints
 
 ## 10. Bounded Contexts → Entities Mapping
 
-This is the cross-reference between `ARCHITECTURE.md` and
+This is the cross-reference between `OPERATOR_ARCHITECTURE.md` and
 this document. It is the single most important mapping in the codebase.
 
 | Operator bounded context | Operator CRDs | Frontend entities |
@@ -1349,7 +1349,7 @@ keeps them out of the current architecture.
 
 Building every entity up front is not necessary. The minimum viable
 Console covers the first four items from the operator's MVP
-(`ARCHITECTURE.md` §8) plus their surrounding UI:
+(`OPERATOR_ARCHITECTURE.md` §7) plus their surrounding UI:
 
 1. **Auth flow** — login via Keycloak, session in `entities/session`,
    token refresh through BFF
@@ -1386,7 +1386,7 @@ config files) is added independently once the first loop is proven.
 
 Companion documents:
 
-- **`ARCHITECTURE.md`** — operator bounded contexts and CRDs;
+- **`OPERATOR_ARCHITECTURE.md`** — operator bounded contexts and CRDs;
   source of truth for the entity list in section 10.
 - **`STORAGE_ARCHITECTURE.md`** — storage stack (Longhorn, Garage,
   Zot, Loki); relevant to the frontend only as the backing for
