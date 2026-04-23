@@ -1094,7 +1094,7 @@ Pinia. The URL is the source of truth.
 ## 15. Complete Project Structure
 
 ```
-kubemc-console-frontend/
+console/frontend/
 ├── nuxt.config.ts                ← framework requires root
 ├── package.json
 ├── tsconfig.json
